@@ -173,7 +173,7 @@ class PushApi {
                     return ApiResult.Err("请把带 * 的必填项填完整：Key 名称、申请人、用途说明")
                 }
                 // 成功页：<p class="big">app_xxxxxxxxxx</p>
-                val big = Regex("<p class=\\"big\\">\\s*(app_[A-Za-z0-9]+)\\s*</p>").find(html)
+                val big = Regex("<p class=\"big\">\\s*(app_[A-Za-z0-9]+)\\s*</p>").find(html)
                 val id = big?.groupValues?.getOrNull(1)
                     ?: Regex("app_[A-Za-z0-9]{10}").find(html)?.value
                 if (id.isNullOrBlank()) {
