@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 /** 一个已注册的 Key（对应一台设备：本机）。 */
 @Entity(tableName = "keys")
 data class KeyEntity(
-    /** Key 本身（Bark 的 device_key）。 */
+    /** Key 本身（即 device_key）。 */
     @PrimaryKey val key: String,
     /** 显示名（用户自己起的，比如“web test”）。 */
     val name: String,

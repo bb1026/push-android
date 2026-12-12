@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
  * - GET /apply/status?id=app_xxx
  *   -> {ok, application: {id, name, status, issuedKey, rejectReason, createdAt}}
  *   status: pending / approved / rejected；issuedKey 只有 approved 时才有。
- * - POST /push {device_key, title, body}：发一条测试推送（Bark 协议）。
+ * - POST /push {device_key, title, body}：发一条测试推送。
  */
 class PushApi {
 
@@ -216,7 +216,7 @@ class PushApi {
         }
     }
 
-    /** 发一条测试推送（走 Bark 的 /push，标题“测试推送”）。 */
+    /** 发一条测试推送（走 /push 接口，标题“测试推送”）。 */
     fun sendTest(key: String): ApiResult<Unit> {
         return try {
             val json = JSONObject()

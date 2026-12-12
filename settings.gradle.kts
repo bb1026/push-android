@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "bark-push-android"
+rootProject.name = "push-android"
 include(":app")

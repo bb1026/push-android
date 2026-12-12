@@ -1,0 +1,31 @@
+name: Import
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Import and rename
+        run: |
+          rm -rf src
+          git config --global user.name "bb1026"
+          git config --global user.email "38268998+bb1026@users.noreply.github.com"
+          git clone --depth 1 https://github.com/bb1026/bark-push-android.git src
+          cd src
+          sed -i 's|rootProject.name = "bark-push-android"|rootProject.name = "push-android"|' settings.gradle.kts
+          sed -i 's|bb1026/bark-push-android|bb1026/push-android|g; s|一个 Bark 风格的推送接收 App|一个推送接收 App|; s|bark-push-android-apk|push-android-apk|; s|发一条测试推送（Bark 协议）|发一条测试推送|' README.md
+          sed -i 's|（Bark 的 device_key）|（即 device_key）|' app/src/main/java/xyz/push0515364/app/data/Entities.kt
+          sed -i 's|发一条测试推送（Bark 协议）。|发一条测试推送。|; s|走 Bark 的 /push|走 /push 接口|' app/src/main/java/xyz/push0515364/app/network/PushApi.kt
+          sed -i 's|照着 Bark App 的样子做的，但没有 Bark 的品牌元素。|照着常见推送 App 的样子做的，没有第三方品牌元素。|; s|像 Bark 那样在客户端加解密|在客户端做加解密|' app/src/main/java/xyz/push0515364/app/ui/ServerScreen.kt
+          rm -f .github/workflows/build-apk.yml
+          mkdir -p .github/workflows
+          curl -sSL -o .github/workflows/import.yml https://raw.githubusercontent.com/bb1026/push-android/main/.github/workflows/import.yml
+          git add -A
+          git commit -q -m "Rename project to push-android and drop Bark references"
+          git push --force https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/bb1026/push-android.git main || { sleep 10; git push --force https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/bb1026/push-android.git main; }

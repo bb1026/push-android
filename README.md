@@ -1,8 +1,8 @@
 # 推送接收 — push.0515364.xyz 安卓客户端
 
-[![Build APK](https://github.com/bb1026/bark-push-android/actions/workflows/build-apk.yml/badge.svg)](https://github.com/bb1026/bark-push-android/actions/workflows/build-apk.yml)
+[![Build APK](https://github.com/bb1026/push-android/actions/workflows/build-apk.yml/badge.svg)](https://github.com/bb1026/push-android/actions/workflows/build-apk.yml)
 
-一个 Bark 风格的推送接收 App（Kotlin + Jetpack Compose），对接自建推送服务
+一个推送接收 App（Kotlin + Jetpack Compose），对接自建推送服务
 <https://push.0515364.xyz>。**不依赖谷歌 FCM / Google Play 服务**，国内没有
 Play 服务的安卓手机也能用：后台用前台服务轮询服务端收件箱，收到新消息就弹一条系统通知。
 
@@ -30,7 +30,7 @@ Play 服务的安卓手机也能用：后台用前台服务轮询服务端收件
 
 - 推送到 `main`、提交 Pull Request、或在 Actions 页面手动点 **Run workflow**，
   都会自动用 JDK 17 + Gradle 8.7 + Android SDK 34 构建调试版 APK。
-- 构建完成后在本次运行的 **Artifacts** 里下载 `bark-push-android-apk`（90 天保留）。
+- 构建完成后在本次运行的 **Artifacts** 里下载 `push-android-apk`（90 天保留）。
 - 推送形如 `v1.0.0` 的 tag 时，APK 会额外自动上传到 GitHub Release 附件里。
 
 发一个正式版本：
@@ -98,7 +98,7 @@ app/src/main/java/xyz/push0515364/app/
 | `GET /android/inbox` | 拉取新消息（`key` / `deviceId` / `after` 游标） |
 | `POST /apply` | 提交申请（multipart 表单，返回 HTML 页面，编号在其中） |
 | `GET /apply/status` | 按申请编号查进度 |
-| `POST /push` | 发一条测试推送（Bark 协议） |
+| `POST /push` | 发一条测试推送 |
 
 ## License
 
