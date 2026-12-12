@@ -63,7 +63,7 @@ class PollService : Service() {
             }
             else -> {
                 // 必须在 onStartCommand 里同步调 startForeground（系统只给几秒钟），
-                // 不能等父程慢慢跑起来再调，否则服务会被系统杀掉。
+                // 不能等协程慢慢跑起来再调，否则服务会被系统杀掉。
                 startForeground(
                     NotificationHelper.SERVICE_NOTIFICATION_ID,
                     NotificationHelper.serviceNotification(this, 0, 30)
