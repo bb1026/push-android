@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -105,7 +106,7 @@ private fun MainScreen(
     // 有已注册的 Key 且服务没在跑，就自动把后台服务开起来。
     // 只自动开一次（remember 标志位）：用户在设置里手动停掉服务后，
     // 不能一回到首页就又被自动拉起来。
-    var autoStartAttempted by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var autoStartAttempted by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.ensureDeviceId()
         onRequestNotificationPermission()
@@ -185,7 +186,9 @@ private fun MainScreen(
                     messages = messages,
                     onOpenMessage = { id -> navController.navigate("message/$id") },
                     onDeleteMessage = { viewModel.deleteMessage(it) },
-                    onClearAll = { viewModel.clearMessages() },
+                    onRefresh = { viewModel.refreshMessages() },
+                    onClearAll = { viewModel.clearMessages(0) },
+                    onClearOlderThan = { days -> viewModel.clearMessages(days) },
                     onMarkAllRead = { viewModel.markAllRead() }
                 )
             }

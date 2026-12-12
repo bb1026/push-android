@@ -65,7 +65,14 @@ data class MessageEntity(
     val url: String = "",
     /** 服务端时间戳（毫秒）。 */
     val time: Long,
-    val read: Boolean = false
+    val read: Boolean = false,
+    /**
+     * 本地是否已删除（软删除）。
+     * 删除时不真的删行，只打这个标记并把正文清空：
+     * 行还在，刷新 / 轮询再拉到同一条 id 时会被 IGNORE 挡住，
+     * 所以删掉的消息不会「刷新一下又回来了」。
+     */
+    val deleted: Boolean = false
 )
 
 @Dao
@@ -112,27 +119,51 @@ interface ApplicationDao {
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages ORDER BY time DESC, id DESC")
+    /** 列表里只显示没被删掉的。 */
+    @Query("SELECT * FROM messages WHERE deleted = 0 ORDER BY time DESC, id DESC")
     fun observeAll(): Flow<List<MessageEntity>>
 
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): MessageEntity?
 
+    /** 包含已删除的行：用来判断某条 id 是否已经见过（防重复插入 / 防删除后复活）。 */
+    @Query("SELECT id FROM messages")
+    suspend fun getAllIds(): List<String>
+
+    /**
+     * 批量插入，返回每行插入后的 rowId：命中同 id（含已删除的）返回 -1。
+     * 调用方靠这个过滤，避免给「刚删掉的消息」再弹一次通知。
+     */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(messages: List<MessageEntity>)
+    suspend fun insertAll(messages: List<MessageEntity>): List<Long>
 
     @Query("UPDATE messages SET `read` = 1 WHERE id = :id")
     suspend fun markRead(id: String)
 
-    @Query("UPDATE messages SET `read` = 1")
+    @Query("UPDATE messages SET `read` = 1 WHERE deleted = 0")
     suspend fun markAllRead()
 
-    @Delete
-    suspend fun delete(message: MessageEntity)
+    /** 单条删除：软删除，正文清空，行留着占位。 */
+    @Query(
+        "UPDATE messages SET deleted = 1, title = '', body = '', `group` = '', url = '' " +
+            "WHERE id = :id"
+    )
+    suspend fun markDeleted(id: String)
 
-    @Query("DELETE FROM messages")
-    suspend fun deleteAll()
+    /** 全部清除（批量）：同样只打标记，刷新不会复活。 */
+    @Query(
+        "UPDATE messages SET deleted = 1, title = '', body = '', `group` = '', url = '' " +
+            "WHERE deleted = 0"
+    )
+    suspend fun markAllDeleted()
 
-    @Query("SELECT COUNT(*) FROM messages WHERE `read` = 0")
+    /** 清除早于 sinceMillis 的消息：用于「清除 1 天 / 5 天前的记录」。 */
+    @Query(
+        "UPDATE messages SET deleted = 1, title = '', body = '', `group` = '', url = '' " +
+            "WHERE deleted = 0 AND time < :sinceMillis"
+    )
+    suspend fun markDeletedBefore(sinceMillis: Long)
+
+    @Query("SELECT COUNT(*) FROM messages WHERE `read` = 0 AND deleted = 0")
     fun observeUnreadCount(): Flow<Int>
 }

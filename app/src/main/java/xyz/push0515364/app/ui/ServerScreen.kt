@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,7 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +65,7 @@ import xyz.push0515364.app.util.UsageText
  * - 大标题 + 右上角“+”添加 Key
  * - 通知权限状态卡
  * - 用法示例卡（GET / POST / JSON 切换，复制 / 发送测试）
- * - 服务器列表 / 加密设置 / 自定义铃声
+ * - 服务器列表 / 自定义铃声
  * - 文档与示例（推送参数 / 常见问题）
  */
 @Composable
@@ -83,7 +81,6 @@ fun ServerScreen(
     val scrollState = rememberScrollState()
     var selectedKey by remember(keys) { mutableStateOf(keys.firstOrNull()) }
     var mode by remember { mutableStateOf(UsageText.Mode.GET) }
-    var showEncryptDialog by remember { mutableStateOf(false) }
 
     // 通知权限（Android 13+ 才需要动态申请）。
     var hasNotificationPermission by remember {
@@ -281,7 +278,7 @@ fun ServerScreen(
             }
         }
 
-        // 服务器列表 / 加密设置 / 自定义铃声
+        // 服务器列表 / 自定义铃声
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -291,11 +288,6 @@ fun ServerScreen(
                     title = "服务器列表",
                     subtitle = if (keys.isEmpty()) "还没有 Key" else "${keys.size} 个 Key",
                     onClick = onOpenKeys
-                )
-                MenuRow(
-                    title = "加密设置",
-                    subtitle = "推送走 HTTPS 加密传输",
-                    onClick = { showEncryptDialog = true }
                 )
                 MenuRow(
                     title = "自定义铃声",
@@ -346,23 +338,6 @@ fun ServerScreen(
         ) { Text("没有 Key？去申请一个") }
 
         Spacer(modifier = Modifier.height(8.dp))
-    }
-
-    if (showEncryptDialog) {
-        AlertDialog(
-            onDismissRequest = { showEncryptDialog = false },
-            title = { Text("加密设置") },
-            text = {
-                Text(
-                    "推送全程走 HTTPS 加密传输，服务端不存消息明文以外的信息。\n\n" +
-                        "本服务暂不支持端到端加密（在客户端做加解密），" +
-                        "如果你要发敏感内容，建议只发提醒标题，详情另外再查。"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showEncryptDialog = false }) { Text("知道了") }
-            }
-        )
     }
 }
 

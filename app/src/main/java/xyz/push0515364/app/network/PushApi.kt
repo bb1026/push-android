@@ -3,6 +3,7 @@ package xyz.push0515364.app.network
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -33,6 +34,10 @@ class PushApi {
     }
 
     private val client = OkHttpClient.Builder()
+        // 固定 HTTP/1.1：部分自建服务端 / 反向代理对 HTTP/2 协商不稳定，
+        // 之前出现过偶发拉取失败，这里强制走 1.1。
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .retryOnConnectionFailure(true)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

@@ -12,27 +12,40 @@ android {
         applicationId = "xyz.push0515364.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 9
+        versionName = "1.0.8"
     }
 
-    // 正式签名：keystore 和密码只从环境变量读（GitHub Secrets 注入），
-    // 不写进仓库。没设环境变量时不启用，本地 debug 构建不受影响。
+    // 正式签名有两套来源，优先级从高到低：
+    // 1) 环境变量（GitHub Actions 从 Secrets 注入，keystore 由 workflow 解码到临时目录）；
+    // 2) 本地工程外层的 keystore/push.jks（口令可用 gradle.properties 或 -P 覆盖）。
+    // 都没有时不启用签名，debug 构建不受影响。
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
-            if (keystorePath != null) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            val envPath = System.getenv("ANDROID_KEYSTORE_PATH")
+            val localKeystore = rootProject.file("../keystore/push.jks")
+            when {
+                envPath != null -> {
+                    storeFile = file(envPath)
+                    storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                }
+                localKeystore.exists() -> {
+                    storeFile = localKeystore
+                    storePassword = (project.findProperty("PUSH_STORE_PASS") as String?) ?: "barkpush123"
+                    keyAlias = (project.findProperty("PUSH_KEY_ALIAS") as String?) ?: "barkpush"
+                    keyPassword = (project.findProperty("PUSH_KEY_PASS") as String?) ?: "barkpush123"
+                }
             }
         }
     }
 
     buildTypes {
         release {
-            if (System.getenv("ANDROID_KEYSTORE_PATH") != null) {
+            val hasSigning = System.getenv("ANDROID_KEYSTORE_PATH") != null ||
+                rootProject.file("../keystore/push.jks").exists()
+            if (hasSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
             isMinifyEnabled = false

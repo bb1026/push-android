@@ -1,12 +1,17 @@
 package xyz.push0515364.app.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import xyz.push0515364.app.network.PushApi
 
 /**
  * App 的数据层：Room（Key / 申请 / 消息）+ DataStore（设备 ID、设置）+ 服务端接口。
- * 所有网络调用都在 IO 线程由调用方调度（ViewModel / 前台服务）。
+ * 所有网络调用内部统一切到 Dispatchers.IO：
+ * ViewModel 用的是 viewModelScope（主线程），OkHttp 的同步 execute 如果在主线程
+ * 跑会抛 NetworkOnMainThreadException，所以注册 / 解绑 / 拉收件箱 / 申请 / 测试推送
+ * 都不能直接在主线程调用。
  */
 class PushRepository(context: Context) {
 
@@ -34,7 +39,8 @@ class PushRepository(context: Context) {
         if (cleanKey.length < 4) return "Key 太短了，请检查是否输错"
         val deviceId = deviceId()
         val deviceName = deviceName()
-        return when (val r = api.register(cleanKey, deviceId, deviceName)) {
+        val result = withContext(Dispatchers.IO) { api.register(cleanKey, deviceId, deviceName) }
+        return when (val r = result) {
             is PushApi.ApiResult.Ok -> {
                 db.keyDao().upsert(
                     KeyEntity(
@@ -55,7 +61,9 @@ class PushRepository(context: Context) {
         val entity = db.keyDao().getByKey(key)
         val deviceId = entity?.deviceId ?: deviceId()
         // 解绑失败也不阻塞本地删除（比如服务端已经解绑过了）。
-        try { api.unregister(key, deviceId) } catch (e: Exception) { /* ignore */ }
+        try {
+            withContext(Dispatchers.IO) { api.unregister(key, deviceId) }
+        } catch (e: Exception) { /* ignore */ }
         db.keyDao().deleteByKey(key)
     }
 
@@ -70,7 +78,9 @@ class PushRepository(context: Context) {
         for (keyEntity in db.keyDao().getAll()) {
             if (!keyEntity.registered) continue
             val result = try {
-                api.inbox(keyEntity.key, deviceId, keyEntity.lastMessageId)
+                withContext(Dispatchers.IO) {
+                    api.inbox(keyEntity.key, deviceId, keyEntity.lastMessageId)
+                }
             } catch (e: Exception) {
                 continue
             }
@@ -90,8 +100,13 @@ class PushRepository(context: Context) {
                                 time = m.time
                             )
                         }
-                        db.messageDao().insertAll(entities)
-                        newMessages.addAll(entities)
+                        // 只有真正插进去的行才弹通知：库里已有的（含用户删掉的墓碑行）
+                        // 会被 IGNORE，rowId 是 -1，不会再打扰用户。
+                        val rowIds = db.messageDao().insertAll(entities)
+                        val inserted = entities.filterIndexed { index, _ ->
+                            rowIds.getOrNull(index) != null && rowIds[index] != -1L
+                        }
+                        newMessages.addAll(inserted)
                         // 游标前进到最后一条消息。
                         db.keyDao().update(keyEntity.copy(lastMessageId = messages.last().id))
                     }
@@ -121,7 +136,10 @@ class PushRepository(context: Context) {
         purpose: String,
         note: String
     ): Pair<String?, String?> {
-        return when (val r = api.apply(keyName, applicant, contact, purpose, note)) {
+        val result = withContext(Dispatchers.IO) {
+            api.apply(keyName, applicant, contact, purpose, note)
+        }
+        return when (val r = result) {
             is PushApi.ApiResult.Ok -> {
                 val id = r.value
                 db.applicationDao().upsert(
@@ -147,7 +165,8 @@ class PushRepository(context: Context) {
      */
     suspend fun refreshApplication(id: String): ApplicationEntity? {
         val local = db.applicationDao().getById(id) ?: return null
-        return when (val r = api.applicationStatus(id)) {
+        val result = withContext(Dispatchers.IO) { api.applicationStatus(id) }
+        return when (val r = result) {
             is PushApi.ApiResult.Ok -> {
                 val updated = local.copy(
                     status = r.value.status,
@@ -177,12 +196,80 @@ class PushRepository(context: Context) {
 
     suspend fun markMessageRead(id: String) = db.messageDao().markRead(id)
     suspend fun markAllRead() = db.messageDao().markAllRead()
-    suspend fun deleteMessage(message: MessageEntity) = db.messageDao().delete(message)
-    suspend fun clearMessages() = db.messageDao().deleteAll()
+
+    /** 单条删除：软删除，刷新 / 轮询不会再把它拉回来。 */
+    suspend fun deleteMessage(message: MessageEntity) = db.messageDao().markDeleted(message.id)
+
+    /** 批量清除全部历史：软删除，同样不会被刷新复活。 */
+    suspend fun clearMessages() = db.messageDao().markAllDeleted()
+
+    /** 清除 N 天前的记录（days = 1 / 5）；days <= 0 时等于全部清除。 */
+    suspend fun clearMessagesOlderThan(days: Int): Int = withContext(Dispatchers.IO) {
+        if (days <= 0) {
+            db.messageDao().markAllDeleted()
+            return@withContext -1
+        }
+        val cutoff = System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
+        db.messageDao().markDeletedBefore(cutoff)
+        0
+    }
+
+    /**
+     * 手动刷新历史：不带游标重新拉一次最近 20 条（after 为空），
+     * 已存在的消息按 id 去重（DAO 是 IGNORE），所以重复点刷新不会产生重复记录。
+     * 返回新增条数。
+     */
+    suspend fun refreshInbox(): Int = withContext(Dispatchers.IO) {
+        val deviceId = deviceId()
+        var added = 0
+        for (keyEntity in db.keyDao().getAll()) {
+            if (!keyEntity.registered) continue
+            val result = try {
+                api.inbox(keyEntity.key, deviceId, "")
+            } catch (e: Exception) {
+                continue
+            }
+            when (result) {
+                is PushApi.ApiResult.Ok -> {
+                    val messages = result.value
+                    if (messages.isEmpty()) continue
+                    val entities = messages.map { m ->
+                        MessageEntity(
+                            id = m.id,
+                            keyValue = keyEntity.key,
+                            keyName = keyEntity.name,
+                            title = m.title.ifBlank { "新消息" },
+                            body = m.body,
+                            group = m.group,
+                            url = m.url,
+                            time = m.time
+                        )
+                    }
+                    // 先算出真正新增的条数（库里已有的不重复插入）。
+                    // 注意：用户删掉的消息行还在库里（deleted = 1 的墓碑），
+                    // 所以这里的 id 集合天然包含它们，刷新不会让删掉的消息复活。
+                    val existingIds = db.messageDao().getAllIds().toHashSet()
+                    val fresh = entities.filter { it.id !in existingIds }
+                    if (fresh.isNotEmpty()) {
+                        val rowIds = db.messageDao().insertAll(fresh)
+                        added += rowIds.count { it != -1L }
+                    }
+                    // 游标推进到这次最后一条，避免下次轮询重复拉。
+                    val last = messages.last().id
+                    if (last.isNotBlank()) {
+                        db.keyDao().update(keyEntity.copy(lastMessageId = last))
+                    }
+                }
+                is PushApi.ApiResult.Err -> Unit
+            }
+        }
+        added
+    }
 
     // ---- 测试推送 ----
     suspend fun sendTest(key: String): String? {
-        return when (val r = api.sendTest(key)) {
+        val result = withContext(Dispatchers.IO) { api.sendTest(key) }
+        return when (val r = result) {
             is PushApi.ApiResult.Ok -> null
             is PushApi.ApiResult.Err -> r.message
         }

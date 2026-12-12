@@ -13,8 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -38,16 +38,25 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 历史消息：本地数据库里收到的推送。 */
+/**
+ * 历史消息：本地数据库里收到的推送。
+ *
+ * 1.0.7：
+ * - 删除 / 批量清理改成「软删除」，删掉的记录不会再被刷新、轮询拉回来。
+ * - 标题栏新增批量清理入口，底部按钮改成「批量清理历史」，清空全部要二次确认。
+ */
 @Composable
 fun HistoryScreen(
     messages: List<MessageEntity>,
     onOpenMessage: (String) -> Unit,
     onDeleteMessage: (MessageEntity) -> Unit,
+    onRefresh: () -> Unit,
     onClearAll: () -> Unit,
+    onClearOlderThan: (Int) -> Unit,
     onMarkAllRead: () -> Unit
 ) {
-    var showClearConfirm by remember { mutableStateOf(false) }
+    var showRangeDialog by remember { mutableStateOf(false) }
+    var showConfirmAll by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(
@@ -55,16 +64,32 @@ fun HistoryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("历史消息", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            if (messages.isNotEmpty()) {
-                TextButton(onClick = onMarkAllRead) { Text("全部已读") }
+            Text(
+                if (messages.isEmpty()) "历史消息" else "历史消息 · ${messages.size} 条",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (messages.isNotEmpty()) {
+                    TextButton(onClick = onMarkAllRead) { Text("全部已读") }
+                }
+                // 刷新：手动重新拉一次收件箱（不带你现在的游标，最近 20 条）。
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                }
+                // 批量清理入口（列表为空时也留着，方便清空历史）。
+                IconButton(onClick = { showRangeDialog = true }) {
+                    Icon(Icons.Default.Delete, contentDescription = "批量清理")
+                }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
         if (messages.isEmpty()) {
             Text(
                 "还没有收到消息。添加 Key 并开启后台服务后，" +
-                    "这个 Key 的推送会显示在这里。",
+                    "这个 Key 的推送会显示在这里。\n" +
+                    "如果后台已经有推送记录、这里却是空的，点右上角的刷新按钮再拉一次。\n" +
+                    "删除或清理过的记录不会被刷新重新拉回来。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
@@ -111,27 +136,74 @@ fun HistoryScreen(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = { showClearConfirm = true },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("清空全部历史消息") }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = { showRangeDialog = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (messages.isEmpty()) "批量清理历史"
+                else "批量清理历史（共 ${messages.size} 条）"
+            )
         }
     }
 
-    if (showClearConfirm) {
+    // 第一步：选清理范围。
+    if (showRangeDialog) {
         AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("清空全部历史消息？") },
-            text = { Text("本地保存的消息都会删掉，这个操作不能恢复。") },
+            onDismissRequest = { showRangeDialog = false },
+            title = { Text("批量清理历史") },
+            text = {
+                Column {
+                    Text(
+                        "请选择清理范围；清理后这些记录不会再被刷新拉回来。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { onClearOlderThan(1); showRangeDialog = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("清理 1 天前的记录") }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { onClearOlderThan(5); showRangeDialog = false },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("清理 5 天前的记录") }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showRangeDialog = false
+                            showConfirmAll = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("清空全部（${messages.size} 条）") }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    onClearAll()
-                    showClearConfirm = false
-                }) { Text("清空") }
+                TextButton(onClick = { showRangeDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    // 第二步：清空全部要再确认一次，免得手滑。
+    if (showConfirmAll) {
+        AlertDialog(
+            onDismissRequest = { showConfirmAll = false },
+            title = { Text("确定清空全部？") },
+            text = {
+                Text("将清空本地 ${messages.size} 条历史消息，清空后不能恢复，刷新也不会再拉回来。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmAll = false
+                        onClearAll()
+                    }
+                ) { Text("确定清空") }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showConfirmAll = false }) { Text("取消") }
             }
         )
     }

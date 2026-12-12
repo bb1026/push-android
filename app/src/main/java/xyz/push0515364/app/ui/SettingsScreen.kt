@@ -204,7 +204,7 @@ fun SettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("关于", fontWeight = FontWeight.Bold)
-                Text("推送接收 1.0.0")
+                Text("推送接收 ${appVersionName(context)}")
                 Text("服务器：https://push.0515364.xyz")
                 Text("不依赖谷歌服务，国内安卓机也能用。")
             }
@@ -215,6 +215,14 @@ fun SettingsScreen(
 private fun copyText(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("设备 ID", text))
+}
+
+/** 从 PackageManager 读安装包的版本名，避免关于页里写死的版本号和实际发版不一致。 */
+private fun appVersionName(context: Context): String = try {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    info.versionName ?: ""
+} catch (e: Exception) {
+    ""
 }
 
 private fun openBatterySettings(context: Context) {

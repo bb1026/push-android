@@ -147,10 +147,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.deleteMessage(message) }
     }
 
-    fun clearMessages() {
+    /** 手动刷新历史消息：重新拉一次收件箱最近 20 条。 */
+    fun refreshMessages() {
         viewModelScope.launch {
-            repo.clearMessages()
-            emit("历史消息已清空")
+            val added = repo.refreshInbox()
+            if (added > 0) emit("已刷新，新增 $added 条消息")
+            else emit("已刷新，没有新消息")
+        }
+    }
+
+    /** days = 1 / 5 表示清除 N 天前的记录；days <= 0 表示全部清除。 */
+    fun clearMessages(days: Int = 0) {
+        viewModelScope.launch {
+            repo.clearMessagesOlderThan(days)
+            emit(if (days <= 0) "历史消息已全部清除" else "已清除 $days 天前的历史消息")
         }
     }
 
